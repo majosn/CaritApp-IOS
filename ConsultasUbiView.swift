@@ -1,19 +1,52 @@
-//
-//  ConsultasUbiView.swift
-//  caritaap2.0
-//
-//  Created by Alumno on 02/10/26.
-//
 
 import SwiftUI
 import Supabase
+import CoreLocation
 
 struct ConsultasUbiView: View {
     @Environment(\.dismiss) var dismiss
 
+    @StateObject private var ubicacionManager = UbicacionManager()
+
     @State private var parroquias: [Parroquia] = []
     @State private var cargando = true
     @State private var errorMensaje = ""
+
+    @State private var decanatos: [Decanato] = []
+    @State private var mostrarDecanatos = false
+    @State private var cargandoDecanatos = false
+    @State private var errorDecanatos = ""
+    @State private var mostrarDistancias = true
+
+    private func calcularDistancia(_ parroquia: Parroquia) -> CLLocationDistance? {
+        guard let ubicacionUsuario = ubicacionManager.ubicacionActual,
+              let coordenadas = obtenerCoordenadas(parroquia.coordenadas) else {
+            return nil
+        }
+
+        let ubicacionParroquia = CLLocation(
+            latitude: coordenadas.latitud,
+            longitude: coordenadas.longitud
+        )
+
+        return ubicacionUsuario.distance(from: ubicacionParroquia)
+    }
+
+    private var parroquiasOrdenadas: [Parroquia] {
+        guard ubicacionManager.ubicacionActual != nil else {
+            return parroquias
+        }
+
+        return parroquias.sorted { primera, segunda in
+            let distanciaPrimera = calcularDistancia(primera)
+            let distanciaSegunda = calcularDistancia(segunda)
+
+            if distanciaPrimera == nil { return false }
+            if distanciaSegunda == nil { return true }
+
+            return distanciaPrimera! < distanciaSegunda!
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -33,23 +66,33 @@ struct ConsultasUbiView: View {
                     .padding(.top, 8)
 
                 HStack(spacing: 15) {
-                    Button("Cerca de mi") {}
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .background(Capsule().fill(Color.white))
-                        .foregroundColor(.black)
-                        .shadow(color: .gray.opacity(0.3), radius: 5)
+                    Button("Cerca de mi") {
+                        mostrarDistancias = true
 
-                    Button("Otra ubicación") {}
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .background(Capsule().fill(Color.white))
-                        .foregroundColor(.black)
-                        .shadow(color: .gray.opacity(0.3), radius: 5)
+                        if ubicacionManager.permisoConcedido {
+                            ubicacionManager.obtenerUbicacion()
+                        } else {
+                            ubicacionManager.solicitarPermiso()
+                        }
+                    }
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(Color.white))
+                    .foregroundColor(.black)
+                    .shadow(color: .gray.opacity(0.3), radius: 5)
+
+                    Button("Otra ubicación") {
+                        mostrarDecanatos = true
+                    }
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(Color.white))
+                    .foregroundColor(.black)
+                    .shadow(color: .gray.opacity(0.3), radius: 5)
                 }
 
                 if cargando {
@@ -69,7 +112,7 @@ struct ConsultasUbiView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 15) {
-                            ForEach(parroquias) { parroquia in
+                            ForEach(parroquiasOrdenadas) { parroquia in
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(parroquia.nombre ?? "Parroquia sin nombre")
                                         .font(.headline)
@@ -80,6 +123,14 @@ struct ConsultasUbiView: View {
                                         Text(direccion)
                                             .font(.subheadline)
                                             .foregroundColor(.gray)
+                                    }
+
+                                    if mostrarDistancias,
+                                       let distancia = calcularDistancia(parroquia) {
+                                        Text("A \(String(format: "%.1f", distancia / 1000)) km de ti")
+                                            .font(.subheadline)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.green)
                                     }
 
                                     if let telefono = parroquia.telefono1,
@@ -192,12 +243,102 @@ struct ConsultasUbiView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .sheet(isPresented: $mostrarDecanatos) {
+            NavigationStack {
+                Group {
+                    if cargandoDecanatos {
+                        ProgressView("Cargando decanatos...")
+
+                    } else if !errorDecanatos.isEmpty {
+                        VStack(spacing: 12) {
+                            Text(errorDecanatos)
+                                .foregroundColor(.red)
+
+                            Button("Intentar nuevamente") {
+                                Task {
+                                    await cargarDecanatos()
+                                }
+                            }
+                        }
+                        .padding()
+
+                    } else if decanatos.isEmpty {
+                        Text("No hay decanatos disponibles.")
+                            .foregroundColor(.gray)
+
+                    } else {
+                        List(decanatos) { decanato in
+                            Button {
+                                mostrarDistancias = false
+                                mostrarDecanatos = false
+
+                                Task {
+                                    await cargarParroquias(
+                                        decanato: decanato.id_decanato
+                                    )
+                                }
+                            } label: {
+                                HStack {
+                                    Text(decanato.id_decanato)
+                                        .foregroundColor(.primary)
+                                        .fontWeight(.medium)
+
+                                    Spacer()
+
+                                    Image(systemName: "chevron.right")
+                                        .foregroundColor(.gray)
+                                }
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("Selecciona un decanato")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Cerrar") {
+                            mostrarDecanatos = false
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .task {
+                await cargarDecanatos()
+            }
+        }
         .task {
             await cargarParroquias()
         }
     }
 
-    func cargarParroquias() async {
+    func cargarDecanatos() async {
+        cargandoDecanatos = true
+        errorDecanatos = ""
+
+        do {
+            decanatos = try await SupabaseManager.shared.client
+                .from("decanato")
+                .select("id_decanato, zona")
+                .execute()
+                .value
+
+            decanatos.sort {
+                $0.id_decanato < $1.id_decanato
+            }
+
+        } catch {
+            errorDecanatos = """
+            No se pudieron cargar los decanatos:
+            \(error.localizedDescription)
+            """
+            print("Error al cargar decanatos: \(error)")
+        }
+
+        cargandoDecanatos = false
+    }
+
+    func cargarParroquias(decanato: String? = nil) async {
         cargando = true
         errorMensaje = ""
 
@@ -215,12 +356,22 @@ struct ConsultasUbiView: View {
             if ids.isEmpty {
                 parroquias = []
             } else {
-                parroquias = try await SupabaseManager.shared.client
-                    .from("parroquia")
-                    .select("id, nombre, direccion, telefono1, telefono2, coordenadas")
-                    .in("id", values: ids)
-                    .execute()
-                    .value
+                if let decanato = decanato {
+                    parroquias = try await SupabaseManager.shared.client
+                        .from("parroquia")
+                        .select("id, nombre, direccion, telefono1, telefono2, coordenadas, decanato")
+                        .in("id", values: ids)
+                        .eq("decanato", value: decanato)
+                        .execute()
+                        .value
+                } else {
+                    parroquias = try await SupabaseManager.shared.client
+                        .from("parroquia")
+                        .select("id, nombre, direccion, telefono1, telefono2, coordenadas, decanato")
+                        .in("id", values: ids)
+                        .execute()
+                        .value
+                }
             }
 
         } catch {
