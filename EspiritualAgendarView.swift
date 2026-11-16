@@ -6,32 +6,53 @@
 //
 
 
+
 import SwiftUI
+import UIKit
 
 struct EspiritualAgendarView: View {
     @State private var nombre = ""
-    
     @State private var edad = ""
-    @Environment(\.dismiss) var dismiss
-    
-    //pa mandar por whasa
 
+    @Environment(\.dismiss) var dismiss
+
+    @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
+    @State private var instruccionesLeidas = false
+
+    private let identificadorPantalla = "espiritualAgendar"
+
+    // Enviar cita por WhatsApp
     func enviarWhatsApp() {
         let numeroTelefono = "522225640303"
+
         let mensaje = "Agendar cita, nombre: \(nombre), edad: \(edad)"
-        
+
         guard let mensajeCodificado = mensaje.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: "https://wa.me/\(numeroTelefono)?text=\(mensajeCodificado)") else {
             return
         }
-        
+
         UIApplication.shared.open(url)
     }
-    
+
+    // Instrucciones por voz
+    private func reproducirInstrucciones() {
+        guard sonidoOrientativo else { return }
+
+        let instrucciones = """
+        Estás en la sección para agendar una cita de atención espiritual.
+        Completa los campos con tu nombre completo y tu edad.
+        Cuando termines, toca el botón Enviar para mandar tu solicitud por WhatsApp.
+        """
+
+        VozManager.shared.hablar(instrucciones, pantalla: identificadorPantalla)
+        instruccionesLeidas = true
+    }
+
     var body: some View {
         ZStack {
             Color(.systemGray6).ignoresSafeArea()
-            
+
             VStack(spacing: 15) {
                 Text("Agendar")
                     .font(.title)
@@ -41,28 +62,27 @@ struct EspiritualAgendarView: View {
                     .background(RoundedRectangle(cornerRadius: 20).fill(Color.purple))
                     .shadow(color: .gray.opacity(0.3), radius: 5, x: 0, y: 3)
                     .padding(.top, 8)
+
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Nombre completo:")
                         .fontWeight(.semibold)
-                    
+
                     TextField("", text: $nombre)
                         .padding()
                         .background(Color(.systemGray5))
                         .cornerRadius(10)
-                        
-                    
+
                     Text("Edad:")
                         .fontWeight(.semibold)
-                    
+
                     TextField("", text: $edad)
                         .keyboardType(.decimalPad)
                         .padding()
                         .background(Color(.systemGray5))
                         .cornerRadius(10)
-                    
+
                     Spacer()
-                    
-                    
+
                     Button(action: {
                         enviarWhatsApp()
                     }) {
@@ -78,9 +98,8 @@ struct EspiritualAgendarView: View {
                 .padding()
                 .background(RoundedRectangle(cornerRadius: 20).fill(Color.white))
                 .padding(.horizontal)
-                
-                
-                // Barra Inferior de Navegación
+
+                // Barra inferior de navegación
                 HStack(spacing: 20) {
                     Button("Volver") {
                         dismiss()
@@ -90,8 +109,8 @@ struct EspiritualAgendarView: View {
                     .background(Capsule().fill(Color.white))
                     .foregroundColor(.black)
                     .shadow(color: .gray.opacity(0.3), radius: 5)
-                    
-                    Link(destination: URL(string: "tel:2221234567")!) { 
+
+                    Link(destination: URL(string: "tel:2221234567")!) {
                         HStack(spacing: 8) {
                             Image(systemName: "phone.fill")
                             Text("Llamar")
@@ -106,11 +125,24 @@ struct EspiritualAgendarView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .onAppear {
+            if !instruccionesLeidas {
+                reproducirInstrucciones()
+            }
+        }
+        .onDisappear {
+            VozManager.shared.detenerAlSalir(pantalla: identificadorPantalla)
+        }
+        .onChange(of: sonidoOrientativo) { _, nuevoValor in
+            if nuevoValor {
+                reproducirInstrucciones()
+            } else {
+                VozManager.shared.detener()
+            }
+        }
     }
 }
-
 
 #Preview {
     EspiritualAgendarView()
 }
-

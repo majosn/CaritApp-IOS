@@ -11,9 +11,16 @@ import Supabase
 import CoreLocation
 
 struct EmocionalUbiView: View {
+
     @Environment(\.dismiss) var dismiss
 
     @StateObject private var ubicacionManager = UbicacionManager()
+
+    @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
+
+    @State private var instruccionesLeidas = false
+    @State private var anuncioInicialRealizado = false
+    @State private var tareaAnuncioInicial: Task<Void, Never>?
 
     @State private var parroquias: [Parroquia] = []
     @State private var cargando = true
@@ -23,9 +30,83 @@ struct EmocionalUbiView: View {
     @State private var mostrarDecanatos = false
     @State private var cargandoDecanatos = false
     @State private var errorDecanatos = ""
-    @State private var mostrarDistancias = true
 
-    private func calcularDistancia(_ parroquia: Parroquia) -> CLLocationDistance? {
+    @State private var mostrarDistancias = false
+
+    // MARK: - Instrucciones de voz
+
+    private let pantalla = "emocionalUbi"
+
+    private let instrucciones = """
+    Estás en la sección de apoyo emocional.
+    Aquí puedes consultar las parroquias que ofrecen este servicio.
+    Toca Cerca de mí para encontrar las ubicaciones más próximas a ti,
+    o Otra ubicación para seleccionar un decanato.
+    """
+
+    private func leerInstrucciones() {
+
+        guard !instruccionesLeidas else { return }
+
+        instruccionesLeidas = true
+
+        VozManager.shared.hablar(
+            instrucciones,
+            pantalla: pantalla
+        )
+    }
+
+    private func anunciarPrimeraUbicacion() {
+
+        guard !cargando,
+              let primeraParroquia = parroquiasOrdenadas.first else {
+            return
+        }
+
+        let nombre = primeraParroquia.nombre ?? "Parroquia sin nombre"
+
+        VozManager.shared.hablar(
+            "La primera ubicación disponible es: \(nombre).",
+            pantalla: pantalla
+        )
+    }
+
+    // Esperar antes de anunciar la primera ubicación.
+
+    private func programarAnuncioInicial() {
+
+        guard !anuncioInicialRealizado,
+              sonidoOrientativo else {
+            return
+        }
+
+        anuncioInicialRealizado = true
+
+        tareaAnuncioInicial?.cancel()
+
+        tareaAnuncioInicial = Task {
+
+            do {
+                try await Task.sleep(nanoseconds: 18_000_000_000)
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled,
+                  sonidoOrientativo else {
+                return
+            }
+
+            anunciarPrimeraUbicacion()
+        }
+    }
+
+    // MARK: - Calcular distancia
+
+    private func calcularDistancia(
+        _ parroquia: Parroquia
+    ) -> CLLocationDistance? {
+
         guard let ubicacionUsuario = ubicacionManager.ubicacionActual,
               let coordenadas = obtenerCoordenadas(parroquia.coordenadas) else {
             return nil
@@ -39,27 +120,42 @@ struct EmocionalUbiView: View {
         return ubicacionUsuario.distance(from: ubicacionParroquia)
     }
 
+    // MARK: - Ordenar parroquias por distancia
+
     private var parroquiasOrdenadas: [Parroquia] {
-        guard ubicacionManager.ubicacionActual != nil else {
+
+        guard mostrarDistancias,
+              ubicacionManager.ubicacionActual != nil else {
             return parroquias
         }
 
         return parroquias.sorted { primera, segunda in
+
             let distanciaPrimera = calcularDistancia(primera)
             let distanciaSegunda = calcularDistancia(segunda)
 
-            if distanciaPrimera == nil { return false }
-            if distanciaSegunda == nil { return true }
+            if distanciaPrimera == nil {
+                return false
+            }
+
+            if distanciaSegunda == nil {
+                return true
+            }
 
             return distanciaPrimera! < distanciaSegunda!
         }
     }
 
+    // MARK: - Interfaz
+
     var body: some View {
+
         ZStack {
+
             Color(.systemGray6).ignoresSafeArea()
 
             VStack(spacing: 15) {
+
                 Text("Emocional")
                     .font(.title)
                     .fontWeight(.bold)
@@ -69,18 +165,22 @@ struct EmocionalUbiView: View {
                         RoundedRectangle(cornerRadius: 20)
                             .fill(Color.teal)
                     )
-                    .shadow(color: .gray.opacity(0.3), radius: 5, x: 0, y: 3)
+                    .shadow(
+                        color: .gray.opacity(0.3),
+                        radius: 5,
+                        x: 0,
+                        y: 3
+                    )
                     .padding(.top, 8)
 
-                HStack(spacing: 15) {
-                    Button("Cerca de mi") {
-                        mostrarDistancias = true
+                // Botones de ubicación
 
-                        if ubicacionManager.permisoConcedido {
-                            ubicacionManager.obtenerUbicacion()
-                        } else {
-                            ubicacionManager.solicitarPermiso()
-                        }
+                HStack(spacing: 15) {
+
+                    Button("Cerca de mi") {
+
+                        mostrarDistancias = true
+                        ubicacionManager.solicitarPermiso()
                     }
                     .font(.subheadline)
                     .fontWeight(.medium)
@@ -91,6 +191,7 @@ struct EmocionalUbiView: View {
                     .shadow(color: .gray.opacity(0.3), radius: 5)
 
                     Button("Otra ubicación") {
+
                         mostrarDecanatos = true
                     }
                     .font(.subheadline)
@@ -102,81 +203,129 @@ struct EmocionalUbiView: View {
                     .shadow(color: .gray.opacity(0.3), radius: 5)
                 }
 
+                // Error de ubicación
+
+                if let errorUbicacion = ubicacionManager.errorUbicacion,
+                   !errorUbicacion.isEmpty {
+
+                    Text(errorUbicacion)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
+
+                // Estados de carga y resultados
+
                 if cargando {
+
                     ProgressView("Cargando ubicaciones...")
                         .padding()
 
                 } else if !errorMensaje.isEmpty {
+
                     Text(errorMensaje)
                         .foregroundColor(.red)
                         .padding()
 
                 } else if parroquias.isEmpty {
+
                     Text("No hay ubicaciones disponibles.")
                         .foregroundColor(.gray)
                         .padding()
 
                 } else {
+
                     ScrollView {
+
                         VStack(alignment: .leading, spacing: 15) {
+
                             ForEach(parroquiasOrdenadas) { parroquia in
+
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text(parroquia.nombre ?? "Parroquia sin nombre")
-                                        .font(.headline)
-                                        .foregroundColor(.black)
+
+                                    Text(
+                                        parroquia.nombre
+                                        ?? "Parroquia sin nombre"
+                                    )
+                                    .font(.headline)
+                                    .foregroundColor(.black)
+
+                                    // Dirección
 
                                     if let direccion = parroquia.direccion,
                                        !direccion.isEmpty {
+
                                         Text(direccion)
                                             .font(.subheadline)
                                             .foregroundColor(.gray)
                                     }
 
+                                    // Distancia
+
                                     if mostrarDistancias,
                                        let distancia = calcularDistancia(parroquia) {
+
                                         Text("A \(String(format: "%.1f", distancia / 1000)) km de ti")
                                             .font(.subheadline)
                                             .fontWeight(.semibold)
                                             .foregroundColor(.green)
                                     }
 
+                                    // Teléfono principal
+
                                     if let telefono = parroquia.telefono1,
                                        !telefono.isEmpty {
+
                                         Link(
                                             "Teléfono: \(telefono)",
-                                            destination: URL(string: "tel:\(telefono)")!
+                                            destination: URL(
+                                                string: "tel:\(telefono)"
+                                            )!
                                         )
                                         .font(.subheadline)
                                         .foregroundColor(.gray)
                                     }
+
+                                    // Teléfono alternativo
 
                                     if let telefono = parroquia.telefono2,
                                        !telefono.isEmpty {
+
                                         Link(
                                             "Teléfono alternativo: \(telefono)",
-                                            destination: URL(string: "tel:\(telefono)")!
+                                            destination: URL(
+                                                string: "tel:\(telefono)"
+                                            )!
                                         )
                                         .font(.subheadline)
                                         .foregroundColor(.gray)
                                     }
 
+                                    // Ubicación en Apple Maps
+
                                     HStack {
+
                                         Spacer()
 
                                         if let coordenadas = obtenerCoordenadas(
                                             parroquia.coordenadas
                                         ) {
+
                                             Link(
                                                 destination: URL(
                                                     string: "https://maps.apple.com/?ll=\(coordenadas.latitud),\(coordenadas.longitud)&z=18&q=\((parroquia.nombre ?? "Parroquia").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Parroquia")"
                                                 )!
                                             ) {
+
                                                 Image(systemName: "mappin.circle.fill")
                                                     .resizable()
                                                     .frame(width: 36, height: 36)
                                                     .foregroundColor(.black)
                                             }
+
                                         } else {
+
                                             Text("Sin coordenadas válidas")
                                                 .font(.caption)
                                                 .foregroundColor(.gray)
@@ -184,7 +333,10 @@ struct EmocionalUbiView: View {
                                     }
                                 }
                                 .padding(20)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    alignment: .leading
+                                )
                                 .background(
                                     RoundedRectangle(cornerRadius: 20)
                                         .fill(Color.white)
@@ -206,11 +358,16 @@ struct EmocionalUbiView: View {
 
                 Spacer()
 
+                // Botones inferiores
+
                 HStack(spacing: 20) {
+
                     Button(action: {
                         dismiss()
                     }) {
+
                         HStack(spacing: 6) {
+
                             Image(systemName: "chevron.left")
                             Text("Volver")
                         }
@@ -223,7 +380,9 @@ struct EmocionalUbiView: View {
                     }
 
                     Link(destination: URL(string: "tel:2221234567")!) {
+
                         HStack(spacing: 6) {
+
                             Image(systemName: "phone.fill")
                             Text("Llamar")
                         }
@@ -239,18 +398,28 @@ struct EmocionalUbiView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+
+        // MARK: - Ventana de selección de decanatos
+
         .sheet(isPresented: $mostrarDecanatos) {
+
             NavigationStack {
+
                 Group {
+
                     if cargandoDecanatos {
+
                         ProgressView("Cargando decanatos...")
 
                     } else if !errorDecanatos.isEmpty {
+
                         VStack(spacing: 12) {
+
                             Text(errorDecanatos)
                                 .foregroundColor(.red)
 
                             Button("Intentar nuevamente") {
+
                                 Task {
                                     await cargarDecanatos()
                                 }
@@ -259,22 +428,31 @@ struct EmocionalUbiView: View {
                         .padding()
 
                     } else if decanatos.isEmpty {
+
                         Text("No hay decanatos disponibles.")
                             .foregroundColor(.gray)
 
                     } else {
+
                         List(decanatos) { decanato in
+
                             Button {
+
                                 mostrarDistancias = false
                                 mostrarDecanatos = false
+
+                                tareaAnuncioInicial?.cancel()
 
                                 Task {
                                     await cargarParroquias(
                                         decanato: decanato.id_decanato
                                     )
                                 }
+
                             } label: {
+
                                 HStack {
+
                                     Text(decanato.id_decanato)
                                         .foregroundColor(.primary)
                                         .fontWeight(.medium)
@@ -291,7 +469,9 @@ struct EmocionalUbiView: View {
                 .navigationTitle("Selecciona un decanato")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+
                     ToolbarItem(placement: .topBarTrailing) {
+
                         Button("Cerrar") {
                             mostrarDecanatos = false
                         }
@@ -303,16 +483,92 @@ struct EmocionalUbiView: View {
                 await cargarDecanatos()
             }
         }
+
+        // Carga inicial de parroquias
+
         .task {
             await cargarParroquias()
         }
+
+        // MARK: - Control de voz
+
+        .onAppear {
+            leerInstrucciones()
+        }
+
+        .onDisappear {
+
+            tareaAnuncioInicial?.cancel()
+
+            VozManager.shared.detenerAlSalir(
+                pantalla: pantalla
+            )
+        }
+
+        .onChange(of: sonidoOrientativo) { nuevoValor in
+
+            if nuevoValor {
+
+                instruccionesLeidas = false
+                anuncioInicialRealizado = false
+
+                tareaAnuncioInicial?.cancel()
+
+                leerInstrucciones()
+
+                if !cargando {
+                    programarAnuncioInicial()
+                }
+
+            } else {
+
+                tareaAnuncioInicial?.cancel()
+
+                VozManager.shared.detener()
+            }
+        }
+
+        // Anunciar la primera parroquia después de las instrucciones.
+
+        .onChange(of: cargando) { estaCargando in
+
+            if !estaCargando {
+
+                if !anuncioInicialRealizado {
+
+                    programarAnuncioInicial()
+
+                } else {
+
+                    anunciarPrimeraUbicacion()
+                }
+            }
+        }
+
+        // Anunciar cuando cambia la ubicación del usuario.
+
+        .onChange(of: ubicacionManager.ubicacionActual?.coordinate.latitude) { _ in
+
+            if !cargando &&
+                mostrarDistancias &&
+                anuncioInicialRealizado {
+
+                tareaAnuncioInicial?.cancel()
+
+                anunciarPrimeraUbicacion()
+            }
+        }
     }
 
+    // MARK: - Cargar decanatos desde Supabase
+
     func cargarDecanatos() async {
+
         cargandoDecanatos = true
         errorDecanatos = ""
 
         do {
+
             decanatos = try await SupabaseManager.shared.client
                 .from("decanato")
                 .select("id_decanato, zona")
@@ -324,21 +580,27 @@ struct EmocionalUbiView: View {
             }
 
         } catch {
+
             errorDecanatos = """
             No se pudieron cargar los decanatos:
             \(error.localizedDescription)
             """
+
             print("Error al cargar decanatos: \(error)")
         }
 
         cargandoDecanatos = false
     }
 
+    // MARK: - Cargar parroquias desde Supabase
+
     func cargarParroquias(decanato: String? = nil) async {
+
         cargando = true
         errorMensaje = ""
 
         do {
+
             let relaciones: [ServicioParroquia] =
                 try await SupabaseManager.shared.client
                     .from("serv_parroquia")
@@ -350,20 +612,30 @@ struct EmocionalUbiView: View {
             let ids = Array(Set(relaciones.map { $0.id }))
 
             if ids.isEmpty {
+
                 parroquias = []
+
             } else {
+
                 if let decanato = decanato {
+
                     parroquias = try await SupabaseManager.shared.client
                         .from("parroquia")
-                        .select("id, nombre, direccion, telefono1, telefono2, coordenadas, decanato")
+                        .select(
+                            "id, nombre, direccion, telefono1, telefono2, coordenadas, decanato"
+                        )
                         .in("id", values: ids)
                         .eq("decanato", value: decanato)
                         .execute()
                         .value
+
                 } else {
+
                     parroquias = try await SupabaseManager.shared.client
                         .from("parroquia")
-                        .select("id, nombre, direccion, telefono1, telefono2, coordenadas, decanato")
+                        .select(
+                            "id, nombre, direccion, telefono1, telefono2, coordenadas, decanato"
+                        )
                         .in("id", values: ids)
                         .execute()
                         .value
@@ -371,16 +643,24 @@ struct EmocionalUbiView: View {
             }
 
         } catch {
-            errorMensaje = "No se pudieron cargar las ubicaciones: \(error.localizedDescription)"
+
+            errorMensaje = """
+            No se pudieron cargar las ubicaciones:
+            \(error.localizedDescription)
+            """
+
             print("Error de Supabase: \(error)")
         }
 
         cargando = false
     }
 
+    // MARK: - Obtener coordenadas
+
     func obtenerCoordenadas(
         _ texto: String?
     ) -> (latitud: Double, longitud: Double)? {
+
         guard let texto = texto else {
             return nil
         }
@@ -398,10 +678,14 @@ struct EmocionalUbiView: View {
               let latitud = Double(
                 partes[1].trimmingCharacters(in: .whitespaces)
               ) else {
+
             return nil
         }
 
-        return (latitud: latitud, longitud: longitud)
+        return (
+            latitud: latitud,
+            longitud: longitud
+        )
     }
 }
 

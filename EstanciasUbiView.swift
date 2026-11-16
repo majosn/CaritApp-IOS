@@ -18,6 +18,8 @@ struct EstanciasUbiView: View {
 
     @StateObject private var ubicacionManager = UbicacionManager()
 
+    @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
+
     @State private var parroquias: [Parroquia] = []
     @State private var cargando = true
     @State private var errorMensaje = ""
@@ -26,7 +28,15 @@ struct EstanciasUbiView: View {
     @State private var mostrarDecanatos = false
     @State private var cargandoDecanatos = false
     @State private var errorDecanatos = ""
-    @State private var mostrarDistancias = true
+
+    @State private var mostrarDistancias = false
+
+    @State private var instruccionesLeidas = false
+    @State private var anuncioInicialRealizado = false
+    @State private var cargaInicialCompletada = false
+    @State private var tareaAnuncioInicial: Task<Void, Never>?
+
+    private let pantalla = "estanciasUbi"
 
     private func calcularDistancia(_ parroquia: Parroquia) -> CLLocationDistance? {
         guard let ubicacionUsuario = ubicacionManager.ubicacionActual,
@@ -43,7 +53,8 @@ struct EstanciasUbiView: View {
     }
 
     private var parroquiasOrdenadas: [Parroquia] {
-        guard ubicacionManager.ubicacionActual != nil else {
+        guard mostrarDistancias,
+              ubicacionManager.ubicacionActual != nil else {
             return parroquias
         }
 
@@ -55,6 +66,60 @@ struct EstanciasUbiView: View {
             if distanciaSegunda == nil { return true }
 
             return distanciaPrimera! < distanciaSegunda!
+        }
+    }
+
+    private func leerInstrucciones() {
+        guard !instruccionesLeidas else { return }
+
+        instruccionesLeidas = true
+
+        VozManager.shared.hablar(
+            """
+            Estás en la sección de Estancias.
+            Aquí puedes consultar las ubicaciones disponibles.
+            Toca Cerca de mí para encontrar las estancias más cercanas a tu ubicación.
+            También puedes tocar Otra ubicación para seleccionar un decanato.
+            """,
+            pantalla: pantalla
+        )
+    }
+
+    private func anunciarPrimeraEstancia() {
+        guard sonidoOrientativo,
+              !UIAccessibility.isVoiceOverRunning,
+              let primera = parroquiasOrdenadas.first else {
+            return
+        }
+
+        var mensaje = "La primera estancia disponible es \(primera.nombre ?? "Estancia")."
+
+        if let direccion = primera.direccion, !direccion.isEmpty {
+            mensaje += " Se encuentra en \(direccion)."
+        }
+
+        VozManager.shared.hablar(mensaje, pantalla: pantalla)
+    }
+
+    private func programarAnuncioInicial() {
+        guard !anuncioInicialRealizado,
+              !parroquias.isEmpty else {
+            return
+        }
+
+        tareaAnuncioInicial?.cancel()
+
+        tareaAnuncioInicial = Task {
+            do {
+                try await Task.sleep(nanoseconds: 18_000_000_000)
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled else { return }
+
+            anuncioInicialRealizado = true
+            anunciarPrimeraEstancia()
         }
     }
 
@@ -83,12 +148,7 @@ struct EstanciasUbiView: View {
                 HStack(spacing: 15) {
                     Button("Cerca de mi") {
                         mostrarDistancias = true
-
-                        if ubicacionManager.permisoConcedido {
-                            ubicacionManager.obtenerUbicacion()
-                        } else {
-                            ubicacionManager.solicitarPermiso()
-                        }
+                        ubicacionManager.solicitarPermiso()
                     }
                     .font(.subheadline)
                     .fontWeight(.medium)
@@ -108,6 +168,15 @@ struct EstanciasUbiView: View {
                     .background(Capsule().fill(Color.white))
                     .foregroundColor(.black)
                     .shadow(color: .gray.opacity(0.3), radius: 5)
+                }
+
+                if let error = ubicacionManager.errorUbicacion,
+                   !error.isEmpty {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
                 }
 
                 ScrollView {
@@ -262,6 +331,28 @@ struct EstanciasUbiView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .onAppear {
+            leerInstrucciones()
+        }
+        .onChange(of: cargando) { _, nuevoValor in
+            guard !nuevoValor else { return }
+
+            if !cargaInicialCompletada {
+                cargaInicialCompletada = true
+                programarAnuncioInicial()
+            } else if anuncioInicialRealizado {
+                anunciarPrimeraEstancia()
+            }
+        }
+        .onChange(of: ubicacionManager.ubicacionActual?.coordinate.latitude) { _, _ in
+            if mostrarDistancias && anuncioInicialRealizado {
+                anunciarPrimeraEstancia()
+            }
+        }
+        .onDisappear {
+            tareaAnuncioInicial?.cancel()
+            VozManager.shared.detenerAlSalir(pantalla: pantalla)
+        }
         .sheet(isPresented: $mostrarDecanatos) {
             NavigationStack {
                 Group {
@@ -429,4 +520,3 @@ struct EstanciasUbiView: View {
 #Preview {
     EstanciasUbiView()
 }
-

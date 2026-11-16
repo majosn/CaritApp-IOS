@@ -5,23 +5,37 @@
 //  Created by Alumno on 02/10/26.
 //
 
-
 import SwiftUI
 
 struct MenuFisicoView: View {
-    @Environment(\.dismiss) var dismiss // Permite regresar atrás
-    @State private var sonidoOrientativo = false
-    
+
+    @Environment(\.dismiss) var dismiss
+
+    // El ajuste se comparte con las demás pantallas y se conserva.
+    @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
+
+    // Evita repetir automáticamente las instrucciones al regresar.
+    @State private var instruccionesLeidas = false
+
+    // Instrucciones de esta pantalla.
+    private let instrucciones = """
+    Estás en la sección de Salud Física.
+    Aquí encontrarás dos opciones:
+    Consultas, el botón color verde azulado de la izquierda.
+    Y Banco de medicamentos, el botón morado de la derecha.
+    Selecciona la opción que necesites.
+    """
+
     var body: some View {
         ZStack {
-            Color(.systemGray6).ignoresSafeArea() // 🎨 COLOR DE FONDO
-            
+            Color(.systemGray6).ignoresSafeArea()
+
             VStack {
-                
+
                 // Switch Superior
                 HStack {
                     Spacer()
-                    // ✏️ CAMBIAR TEXTO DEL TOGGLE
+
                     Toggle("Sonido Orientativo", isOn: $sonidoOrientativo)
                         .fixedSize()
                         .padding(8)
@@ -29,19 +43,19 @@ struct MenuFisicoView: View {
                         .padding(.trailing)
                         .shadow(color: .gray.opacity(0.3), radius: 5)
                 }
-                
+
                 Spacer()
-                
+
                 // Botones Principales
                 HStack(spacing: 16) {
-                    // 🔗 BOTÓN 1: Consultas
-                    NavigationLink(destination: MenuConsultasView()){
+
+                    // BOTÓN 1: Consultas
+                    NavigationLink(destination: MenuConsultasView()) {
                         VStack {
                             ZStack {
-                                // 🎨 COLOR DEL CUADRO
                                 RoundedRectangle(cornerRadius: 20).fill(Color.teal)
                                     .frame(width: 130, height: 130)
-                                // ✏️ ICONO Y SU COLOR
+
                                 Image("consultas")
                                     .renderingMode(.template)
                                     .resizable()
@@ -49,24 +63,24 @@ struct MenuFisicoView: View {
                                     .frame(height: 100)
                                     .foregroundColor(.white)
                             }
-                            Text("Consultas") // ✏️ TEXTO
+
+                            Text("Consultas")
                                 .fontWeight(.bold)
-                                .foregroundColor(.gray) // 🎨 COLOR TEXTO
+                                .foregroundColor(.gray)
                         }
                         .padding()
                         .background(Color.white)
                         .cornerRadius(20)
                         .shadow(color: .gray.opacity(0.3), radius: 5)
                     }
-                    
-                    // 🔗 BOTÓN 2: Banco meds
-                    NavigationLink(destination: BancoMedUbiView()){
+
+                    // BOTÓN 2: Banco de medicamentos
+                    NavigationLink(destination: BancoMedUbiView()) {
                         VStack {
                             ZStack {
-                                // 🎨 COLOR DEL CUADRO
                                 RoundedRectangle(cornerRadius: 20).fill(Color.purple)
                                     .frame(width: 130, height: 130)
-                                // ✏️ ICONO
+
                                 Image("medicamentos")
                                     .renderingMode(.template)
                                     .resizable()
@@ -74,7 +88,8 @@ struct MenuFisicoView: View {
                                     .frame(height: 100)
                                     .foregroundColor(.white)
                             }
-                            Text("Banco de medicamentos") // ✏️ TEXTO
+
+                            Text("Banco de medicamentos")
                                 .fontWeight(.bold)
                                 .foregroundColor(.gray)
                         }
@@ -84,11 +99,12 @@ struct MenuFisicoView: View {
                         .shadow(color: .gray.opacity(0.3), radius: 5)
                     }
                 }
-                
+
                 Spacer()
-                
-                // Barra Inferior de Navegación (Centrada y bonita)
+
+                // Barra Inferior de Navegación
                 HStack(spacing: 20) {
+
                     Button("Volver") {
                         dismiss()
                     }
@@ -97,8 +113,8 @@ struct MenuFisicoView: View {
                     .background(Capsule().fill(Color.white))
                     .foregroundColor(.black)
                     .shadow(color: .gray.opacity(0.3), radius: 5)
-                    
-                    Link(destination: URL(string: "tel:2221234567")!) { // 🔗 CAMBIAR TELÉFONO
+
+                    Link(destination: URL(string: "tel:2221234567")!) {
                         HStack(spacing: 8) {
                             Image(systemName: "phone.fill")
                             Text("Llamar")
@@ -113,10 +129,39 @@ struct MenuFisicoView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+
+        // Leer las instrucciones al entrar.
+        .onAppear {
+            if !instruccionesLeidas {
+                instruccionesLeidas = true
+
+                VozManager.shared.hablar(
+                    instrucciones,
+                    pantalla: "menuFisico"
+                )
+            }
+        }
+
+        // Detener la voz al salir de esta pantalla.
+        .onDisappear {
+            VozManager.shared.detenerAlSalir(pantalla: "menuFisico")
+        }
+
+        // Controlar el interruptor de Sonido Orientativo.
+        .onChange(of: sonidoOrientativo) { _, nuevoValor in
+
+            if nuevoValor {
+                VozManager.shared.hablar(
+                    instrucciones,
+                    pantalla: "menuFisico"
+                )
+            } else {
+                VozManager.shared.detener()
+            }
+        }
     }
 }
 
 #Preview {
     MenuFisicoView()
 }
-

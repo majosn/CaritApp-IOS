@@ -10,12 +10,17 @@ import SwiftUI
 import Supabase
 import CoreLocation
 
-
 struct BancoMedUbiView: View {
 
     @Environment(\.dismiss) var dismiss
 
     @StateObject private var ubicacionManager = UbicacionManager()
+
+    @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
+
+    @State private var instruccionesLeidas = false
+    @State private var anuncioInicialRealizado = false
+    @State private var tareaAnuncioInicial: Task<Void, Never>?
 
     @State private var parroquias: [Parroquia] = []
     @State private var cargando = true
@@ -26,8 +31,76 @@ struct BancoMedUbiView: View {
     @State private var cargandoDecanatos = false
     @State private var errorDecanatos = ""
 
-    @State private var mostrarDistancias = true
+    @State private var mostrarDistancias = false
 
+    // MARK: - Instrucciones de voz
+
+    private let pantalla = "bancoMedUbi"
+
+    private let instrucciones = """
+    Estás en la sección de Banco de Medicamentos.
+    Aquí puedes consultar las parroquias que ofrecen este servicio.
+    Toca Cerca de mí para encontrar las ubicaciones más próximas a ti,
+    o Otra ubicación para seleccionar un decanato.
+    Puedes tocar botón Agendar para solicitar una cita.
+    """
+
+    private func leerInstrucciones() {
+
+        guard !instruccionesLeidas else { return }
+
+        instruccionesLeidas = true
+
+        VozManager.shared.hablar(
+            instrucciones,
+            pantalla: pantalla
+        )
+    }
+
+    private func anunciarPrimeraUbicacion() {
+
+        guard !cargando,
+              let primeraParroquia = parroquiasOrdenadas.first else {
+            return
+        }
+
+        let nombre = primeraParroquia.nombre ?? "Parroquia sin nombre"
+
+        VozManager.shared.hablar(
+            "La primera ubicación disponible es: \(nombre).",
+            pantalla: pantalla
+        )
+    }
+
+    // Esperar antes de anunciar la primera ubicación.
+
+    private func programarAnuncioInicial() {
+
+        guard !anuncioInicialRealizado,
+              sonidoOrientativo else {
+            return
+        }
+
+        anuncioInicialRealizado = true
+
+        tareaAnuncioInicial?.cancel()
+
+        tareaAnuncioInicial = Task {
+
+            do {
+                try await Task.sleep(nanoseconds: 18_000_000_000)
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled,
+                  sonidoOrientativo else {
+                return
+            }
+
+            anunciarPrimeraUbicacion()
+        }
+    }
 
     // MARK: - Calcular distancia
 
@@ -46,12 +119,12 @@ struct BancoMedUbiView: View {
         return ubicacionUsuario.distance(from: ubicacionParroquia)
     }
 
-
     // MARK: - Ordenar parroquias por distancia
 
     private var parroquiasOrdenadas: [Parroquia] {
 
-        guard ubicacionManager.ubicacionActual != nil else {
+        guard mostrarDistancias,
+              ubicacionManager.ubicacionActual != nil else {
             return parroquias
         }
 
@@ -71,7 +144,6 @@ struct BancoMedUbiView: View {
             return distanciaPrimera! < distanciaSegunda!
         }
     }
-
 
     // MARK: - Interfaz
 
@@ -95,7 +167,6 @@ struct BancoMedUbiView: View {
                     .shadow(color: .gray.opacity(0.3), radius: 5)
                     .padding(.top, 8)
 
-
                 // Botones de ubicación
 
                 HStack(spacing: 15) {
@@ -103,12 +174,7 @@ struct BancoMedUbiView: View {
                     Button("Cerca de mi") {
 
                         mostrarDistancias = true
-
-                        if ubicacionManager.permisoConcedido {
-                            ubicacionManager.obtenerUbicacion()
-                        } else {
-                            ubicacionManager.solicitarPermiso()
-                        }
+                        ubicacionManager.solicitarPermiso()
                     }
                     .font(.subheadline)
                     .fontWeight(.medium)
@@ -118,8 +184,8 @@ struct BancoMedUbiView: View {
                     .foregroundColor(.black)
                     .shadow(color: .gray.opacity(0.3), radius: 5)
 
-
                     Button("Otra ubicación") {
+
                         mostrarDecanatos = true
                     }
                     .font(.subheadline)
@@ -131,6 +197,17 @@ struct BancoMedUbiView: View {
                     .shadow(color: .gray.opacity(0.3), radius: 5)
                 }
 
+                // Error de ubicación
+
+                if let errorUbicacion = ubicacionManager.errorUbicacion,
+                   !errorUbicacion.isEmpty {
+
+                    Text(errorUbicacion)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
 
                 // Estados de carga y resultados
 
@@ -168,7 +245,6 @@ struct BancoMedUbiView: View {
                                     .font(.headline)
                                     .foregroundColor(.black)
 
-
                                     // Dirección
 
                                     if let direccion = parroquia.direccion,
@@ -178,7 +254,6 @@ struct BancoMedUbiView: View {
                                             .font(.subheadline)
                                             .foregroundColor(.gray)
                                     }
-
 
                                     // Distancia desde la ubicación actual
 
@@ -190,7 +265,6 @@ struct BancoMedUbiView: View {
                                             .fontWeight(.semibold)
                                             .foregroundColor(.green)
                                     }
-
 
                                     // Teléfono principal
 
@@ -207,7 +281,6 @@ struct BancoMedUbiView: View {
                                         .foregroundColor(.gray)
                                     }
 
-
                                     // Teléfono alternativo
 
                                     if let telefono = parroquia.telefono2,
@@ -222,7 +295,6 @@ struct BancoMedUbiView: View {
                                         .font(.subheadline)
                                         .foregroundColor(.gray)
                                     }
-
 
                                     // Ubicación en Apple Maps
 
@@ -283,7 +355,6 @@ struct BancoMedUbiView: View {
                     }
                 }
 
-
                 // Botón agendar
 
                 NavigationLink(destination: BancoMedAgendarView()) {
@@ -298,9 +369,7 @@ struct BancoMedUbiView: View {
                 }
                 .padding(.top, 12)
 
-
                 Spacer()
-
 
                 // Botones inferiores
 
@@ -321,7 +390,6 @@ struct BancoMedUbiView: View {
                         .shadow(color: .gray.opacity(0.3), radius: 5)
                     }
 
-
                     Link(destination: URL(string: "tel:2221234567")!) {
 
                         HStack(spacing: 6) {
@@ -341,7 +409,6 @@ struct BancoMedUbiView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
-
 
         // MARK: - Ventana de selección de decanatos
 
@@ -426,14 +493,81 @@ struct BancoMedUbiView: View {
             }
         }
 
-
         // Carga inicial de parroquias
 
         .task {
             await cargarParroquias()
         }
-    }
 
+        // MARK: - Control de voz
+
+        .onAppear {
+            leerInstrucciones()
+        }
+
+        .onDisappear {
+
+            tareaAnuncioInicial?.cancel()
+
+            VozManager.shared.detenerAlSalir(
+                pantalla: pantalla
+            )
+        }
+
+        .onChange(of: sonidoOrientativo) { nuevoValor in
+
+            if nuevoValor {
+
+                instruccionesLeidas = false
+                anuncioInicialRealizado = false
+
+                tareaAnuncioInicial?.cancel()
+
+                leerInstrucciones()
+
+                if !cargando {
+                    programarAnuncioInicial()
+                }
+
+            } else {
+
+                tareaAnuncioInicial?.cancel()
+
+                VozManager.shared.detener()
+            }
+        }
+
+        // Anunciar la primera parroquia después de las instrucciones.
+
+        .onChange(of: cargando) { estaCargando in
+
+            if !estaCargando {
+
+                if !anuncioInicialRealizado {
+
+                    programarAnuncioInicial()
+
+                } else {
+
+                    anunciarPrimeraUbicacion()
+                }
+            }
+        }
+
+        // Anunciar cuando cambia la ubicación del usuario.
+
+        .onChange(of: ubicacionManager.ubicacionActual?.coordinate.latitude) { _ in
+
+            if !cargando &&
+                mostrarDistancias &&
+                anuncioInicialRealizado {
+
+                tareaAnuncioInicial?.cancel()
+
+                anunciarPrimeraUbicacion()
+            }
+        }
+    }
 
     // MARK: - Cargar decanatos desde Supabase
 
@@ -467,7 +601,6 @@ struct BancoMedUbiView: View {
         cargandoDecanatos = false
     }
 
-
     // MARK: - Cargar parroquias desde Supabase
 
     func cargarParroquias(decanato: String? = nil) async {
@@ -487,11 +620,9 @@ struct BancoMedUbiView: View {
                     .execute()
                     .value
 
-
             // Eliminar identificadores repetidos.
 
             let ids = Array(Set(relaciones.map { $0.id }))
-
 
             if ids.isEmpty {
 
@@ -541,7 +672,6 @@ struct BancoMedUbiView: View {
         cargando = false
     }
 
-
     // MARK: - Obtener coordenadas
 
     func obtenerCoordenadas(
@@ -577,7 +707,6 @@ struct BancoMedUbiView: View {
         )
     }
 }
-
 
 #Preview {
     NavigationStack {

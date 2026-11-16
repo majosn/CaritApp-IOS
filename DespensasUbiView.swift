@@ -6,10 +6,12 @@
 //  Created by Alumno on 07/10/26.
 //
 
+
 import SwiftUI
 import Supabase
 import CoreLocation
 
+// MARK: - Modelos
 
 struct Parroquia: Codable, Identifiable {
     let id: String
@@ -21,11 +23,9 @@ struct Parroquia: Codable, Identifiable {
     let decanato: String?
 }
 
-
 struct ServicioParroquia: Codable {
     let id: String
 }
-
 
 struct Decanato: Codable, Identifiable {
     let id_decanato: String
@@ -36,10 +36,13 @@ struct Decanato: Codable, Identifiable {
     }
 }
 
+// MARK: - Vista principal
 
 struct DespensasUbiView: View {
 
     @Environment(\.dismiss) var dismiss
+
+    @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
 
     @StateObject private var ubicacionManager = UbicacionManager()
 
@@ -52,8 +55,22 @@ struct DespensasUbiView: View {
     @State private var cargandoDecanatos = false
     @State private var errorDecanatos = ""
 
-    @State private var mostrarDistancias = true
+    @State private var mostrarDistancias = false
 
+    // Estados de voz orientativa
+    @State private var instruccionesLeidas = false
+    @State private var anuncioInicialRealizado = false
+    @State private var cargaInicialCompletada = false
+    @State private var tareaAnuncioInicial: Task<Void, Never>?
+
+    private let identificadorPantalla = "despensasUbi"
+
+    private let instrucciones = """
+    Estás en la sección de Despensas.
+    Aquí puedes consultar las parroquias que ofrecen este servicio.
+    Usa el botón Cerca de mí para encontrar las ubicaciones más cercanas.
+    También puedes seleccionar Otra ubicación para buscar por decanato.
+    """
 
     // MARK: - Calcular distancia
 
@@ -72,12 +89,12 @@ struct DespensasUbiView: View {
         return ubicacionUsuario.distance(from: ubicacionParroquia)
     }
 
-
     // MARK: - Ordenar parroquias por distancia
 
     private var parroquiasOrdenadas: [Parroquia] {
 
-        guard ubicacionManager.ubicacionActual != nil else {
+        guard mostrarDistancias,
+              ubicacionManager.ubicacionActual != nil else {
             return parroquias
         }
 
@@ -97,7 +114,6 @@ struct DespensasUbiView: View {
             return distanciaPrimera! < distanciaSegunda!
         }
     }
-
 
     // MARK: - Interfaz
 
@@ -121,7 +137,6 @@ struct DespensasUbiView: View {
                     .shadow(color: .gray.opacity(0.3), radius: 5)
                     .padding(.top, 8)
 
-
                 // Botones de ubicación
 
                 HStack(spacing: 15) {
@@ -144,7 +159,6 @@ struct DespensasUbiView: View {
                     .foregroundColor(.black)
                     .shadow(color: .gray.opacity(0.3), radius: 5)
 
-
                     Button("Otra ubicación") {
                         mostrarDecanatos = true
                     }
@@ -157,6 +171,17 @@ struct DespensasUbiView: View {
                     .shadow(color: .gray.opacity(0.3), radius: 5)
                 }
 
+                // Error de ubicación
+
+                if let errorUbicacion = ubicacionManager.errorUbicacion,
+                   !errorUbicacion.isEmpty {
+
+                    Text(errorUbicacion)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
 
                 // Estados de carga y resultados
 
@@ -194,7 +219,6 @@ struct DespensasUbiView: View {
                                     .font(.headline)
                                     .foregroundColor(.black)
 
-
                                     if let direccion = parroquia.direccion,
                                        !direccion.isEmpty {
 
@@ -202,7 +226,6 @@ struct DespensasUbiView: View {
                                             .font(.subheadline)
                                             .foregroundColor(.gray)
                                     }
-
 
                                     // Distancia desde la ubicación actual
 
@@ -214,7 +237,6 @@ struct DespensasUbiView: View {
                                             .fontWeight(.semibold)
                                             .foregroundColor(.green)
                                     }
-
 
                                     // Teléfono principal
 
@@ -231,7 +253,6 @@ struct DespensasUbiView: View {
                                         .foregroundColor(.gray)
                                     }
 
-
                                     // Teléfono alternativo
 
                                     if let telefono = parroquia.telefono2,
@@ -246,7 +267,6 @@ struct DespensasUbiView: View {
                                         .font(.subheadline)
                                         .foregroundColor(.gray)
                                     }
-
 
                                     // Ubicación en Apple Maps
 
@@ -305,7 +325,6 @@ struct DespensasUbiView: View {
                     }
                 }
 
-
                 // Botón solicitar
 
                 NavigationLink(destination: DespensaSolicitarView()) {
@@ -320,15 +339,15 @@ struct DespensasUbiView: View {
                 }
                 .padding(.top, 12)
 
-
                 Spacer()
-
 
                 // Botones inferiores
 
                 HStack(spacing: 20) {
 
-                    Button(action: { dismiss() }) {
+                    Button(action: {
+                        dismiss()
+                    }) {
 
                         HStack(spacing: 6) {
 
@@ -342,7 +361,6 @@ struct DespensasUbiView: View {
                         .foregroundColor(.black)
                         .shadow(color: .gray.opacity(0.3), radius: 5)
                     }
-
 
                     Link(destination: URL(string: "tel:2221234567")!) {
 
@@ -364,6 +382,67 @@ struct DespensasUbiView: View {
         }
         .navigationBarBackButtonHidden(true)
 
+        // MARK: - Voz orientativa
+
+        .onAppear {
+
+            if !instruccionesLeidas {
+
+                instruccionesLeidas = true
+
+                VozManager.shared.hablar(
+                    instrucciones,
+                    pantalla: identificadorPantalla
+                )
+            }
+        }
+
+        .onDisappear {
+
+            tareaAnuncioInicial?.cancel()
+
+            VozManager.shared.detenerAlSalir(
+                pantalla: identificadorPantalla
+            )
+        }
+
+        .onChange(of: sonidoOrientativo) { _, nuevoValor in
+
+            if nuevoValor {
+
+                VozManager.shared.hablar(
+                    instrucciones,
+                    pantalla: identificadorPantalla
+                )
+
+            } else {
+
+                VozManager.shared.detener()
+            }
+        }
+
+        .onChange(of: cargando) { _, nuevoValor in
+
+            if !nuevoValor {
+
+                if !cargaInicialCompletada {
+
+                    cargaInicialCompletada = true
+                    programarAnuncioInicial()
+
+                } else {
+
+                    anunciarPrimeraParroquia()
+                }
+            }
+        }
+
+        .onChange(of: ubicacionManager.ubicacionActual?.coordinate.latitude) { _, _ in
+
+            if mostrarDistancias && anuncioInicialRealizado {
+                anunciarPrimeraParroquia()
+            }
+        }
 
         // MARK: - Ventana de selección de decanatos
 
@@ -448,7 +527,6 @@ struct DespensasUbiView: View {
             }
         }
 
-
         // Carga inicial de parroquias
 
         .task {
@@ -456,6 +534,49 @@ struct DespensasUbiView: View {
         }
     }
 
+    // MARK: - Funciones de voz
+
+    private func programarAnuncioInicial() {
+
+        tareaAnuncioInicial?.cancel()
+
+        tareaAnuncioInicial = Task {
+
+            do {
+                try await Task.sleep(nanoseconds: 18_000_000_000)
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled else {
+                return
+            }
+
+            anunciarPrimeraParroquia()
+        }
+    }
+
+    private func anunciarPrimeraParroquia() {
+
+        guard sonidoOrientativo,
+              !UIAccessibility.isVoiceOverRunning,
+              !parroquias.isEmpty else {
+            return
+        }
+
+        guard let primeraParroquia = parroquiasOrdenadas.first else {
+            return
+        }
+
+        anuncioInicialRealizado = true
+
+        let nombre = primeraParroquia.nombre ?? "Parroquia sin nombre"
+
+        VozManager.shared.hablar(
+            "La primera ubicación disponible es \(nombre).",
+            pantalla: identificadorPantalla
+        )
+    }
 
     // MARK: - Cargar decanatos desde Supabase
 
@@ -489,7 +610,6 @@ struct DespensasUbiView: View {
         cargandoDecanatos = false
     }
 
-
     // MARK: - Cargar parroquias desde Supabase
 
     func cargarParroquias(decanato: String? = nil) async {
@@ -509,11 +629,9 @@ struct DespensasUbiView: View {
                     .execute()
                     .value
 
-
             // Eliminar identificadores repetidos.
 
             let ids = Array(Set(relaciones.map { $0.id }))
-
 
             if ids.isEmpty {
 
@@ -563,7 +681,6 @@ struct DespensasUbiView: View {
         cargando = false
     }
 
-
     // MARK: - Obtener coordenadas
 
     func obtenerCoordenadas(
@@ -599,7 +716,6 @@ struct DespensasUbiView: View {
         )
     }
 }
-
 
 #Preview {
     NavigationStack {

@@ -4,7 +4,10 @@ import Supabase
 import CoreLocation
 
 struct ComidasCalientesUbiView: View {
+
     @Environment(\.dismiss) var dismiss
+
+    @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
 
     @StateObject private var ubicacionManager = UbicacionManager()
 
@@ -16,9 +19,25 @@ struct ComidasCalientesUbiView: View {
     @State private var mostrarDecanatos = false
     @State private var cargandoDecanatos = false
     @State private var errorDecanatos = ""
-    @State private var mostrarDistancias = true
+
+    @State private var mostrarDistancias = false
+
+    @State private var instruccionesLeidas = false
+    @State private var anuncioInicialRealizado = false
+    @State private var cargaInicialCompletada = false
+    @State private var tareaAnuncioInicial: Task<Void, Never>?
+
+    private let identificadorPantalla = "comidasCalientesUbi"
+
+    private let instrucciones = """
+    Estás en la sección de Comidas Calientes.
+    Aquí puedes consultar las parroquias que ofrecen este servicio.
+    Usa el botón Cerca de mí para encontrar las ubicaciones más cercanas.
+    También puedes seleccionar Otra ubicación para buscar por decanato.
+    """
 
     private func calcularDistancia(_ parroquia: Parroquia) -> CLLocationDistance? {
+
         guard let ubicacionUsuario = ubicacionManager.ubicacionActual,
               let coordenadas = obtenerCoordenadas(parroquia.coordenadas) else {
             return nil
@@ -33,11 +52,14 @@ struct ComidasCalientesUbiView: View {
     }
 
     private var parroquiasOrdenadas: [Parroquia] {
-        guard ubicacionManager.ubicacionActual != nil else {
+
+        guard mostrarDistancias,
+              ubicacionManager.ubicacionActual != nil else {
             return parroquias
         }
 
         return parroquias.sorted { primera, segunda in
+
             let distanciaPrimera = calcularDistancia(primera)
             let distanciaSegunda = calcularDistancia(segunda)
 
@@ -49,10 +71,13 @@ struct ComidasCalientesUbiView: View {
     }
 
     var body: some View {
+
         ZStack {
+
             Color(.systemGray6).ignoresSafeArea()
 
             VStack(spacing: 15) {
+
                 Text("Comidas Calientes")
                     .font(.title)
                     .fontWeight(.bold)
@@ -66,7 +91,9 @@ struct ComidasCalientesUbiView: View {
                     .padding(.top, 8)
 
                 HStack(spacing: 15) {
+
                     Button("Cerca de mi") {
+
                         mostrarDistancias = true
 
                         if ubicacionManager.permisoConcedido {
@@ -95,31 +122,50 @@ struct ComidasCalientesUbiView: View {
                     .shadow(color: .gray.opacity(0.3), radius: 5)
                 }
 
+                if let errorUbicacion = ubicacionManager.errorUbicacion,
+                   !errorUbicacion.isEmpty {
+
+                    Text(errorUbicacion)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
+
                 if cargando {
+
                     ProgressView("Cargando ubicaciones...")
                         .padding()
 
                 } else if !errorMensaje.isEmpty {
+
                     Text(errorMensaje)
                         .foregroundColor(.red)
                         .padding()
 
                 } else if parroquias.isEmpty {
+
                     Text("No hay ubicaciones disponibles.")
                         .foregroundColor(.gray)
                         .padding()
 
                 } else {
+
                     ScrollView {
+
                         VStack(alignment: .leading, spacing: 15) {
+
                             ForEach(parroquiasOrdenadas) { parroquia in
+
                                 VStack(alignment: .leading, spacing: 6) {
+
                                     Text(parroquia.nombre ?? "Parroquia sin nombre")
                                         .font(.headline)
                                         .foregroundColor(.black)
 
                                     if let direccion = parroquia.direccion,
                                        !direccion.isEmpty {
+
                                         Text(direccion)
                                             .font(.subheadline)
                                             .foregroundColor(.gray)
@@ -127,6 +173,7 @@ struct ComidasCalientesUbiView: View {
 
                                     if mostrarDistancias,
                                        let distancia = calcularDistancia(parroquia) {
+
                                         Text("A \(String(format: "%.1f", distancia / 1000)) km de ti")
                                             .font(.subheadline)
                                             .fontWeight(.semibold)
@@ -135,6 +182,7 @@ struct ComidasCalientesUbiView: View {
 
                                     if let telefono = parroquia.telefono1,
                                        !telefono.isEmpty {
+
                                         Link(
                                             "Teléfono: \(telefono)",
                                             destination: URL(string: "tel:\(telefono)")!
@@ -145,6 +193,7 @@ struct ComidasCalientesUbiView: View {
 
                                     if let telefono = parroquia.telefono2,
                                        !telefono.isEmpty {
+
                                         Link(
                                             "Teléfono alternativo: \(telefono)",
                                             destination: URL(string: "tel:\(telefono)")!
@@ -154,22 +203,27 @@ struct ComidasCalientesUbiView: View {
                                     }
 
                                     HStack {
+
                                         Spacer()
 
                                         if let coordenadas = obtenerCoordenadas(
                                             parroquia.coordenadas
                                         ) {
+
                                             Link(
                                                 destination: URL(
                                                     string: "https://maps.apple.com/?ll=\(coordenadas.latitud),\(coordenadas.longitud)&z=18&q=\((parroquia.nombre ?? "Parroquia").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Parroquia")"
                                                 )!
                                             ) {
+
                                                 Image(systemName: "mappin.circle.fill")
                                                     .resizable()
                                                     .frame(width: 36, height: 36)
                                                     .foregroundColor(.black)
                                             }
+
                                         } else {
+
                                             Text("Sin coordenadas válidas")
                                                 .font(.caption)
                                                 .foregroundColor(.gray)
@@ -200,9 +254,11 @@ struct ComidasCalientesUbiView: View {
                 Spacer()
 
                 HStack(spacing: 20) {
+
                     Button(action: {
                         dismiss()
                     }) {
+
                         HStack(spacing: 6) {
                             Image(systemName: "chevron.left")
                             Text("Volver")
@@ -216,6 +272,7 @@ struct ComidasCalientesUbiView: View {
                     }
 
                     Link(destination: URL(string: "tel:2221234567")!) {
+
                         HStack(spacing: 6) {
                             Image(systemName: "phone.fill")
                             Text("Llamar")
@@ -232,14 +289,80 @@ struct ComidasCalientesUbiView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+
+        .onAppear {
+
+            if !instruccionesLeidas {
+                instruccionesLeidas = true
+
+                VozManager.shared.hablar(
+                    instrucciones,
+                    pantalla: identificadorPantalla
+                )
+            }
+        }
+
+        .onDisappear {
+
+            tareaAnuncioInicial?.cancel()
+
+            VozManager.shared.detenerAlSalir(
+                pantalla: identificadorPantalla
+            )
+        }
+
+        .onChange(of: sonidoOrientativo) { _, nuevoValor in
+
+            if nuevoValor {
+
+                VozManager.shared.hablar(
+                    instrucciones,
+                    pantalla: identificadorPantalla
+                )
+
+            } else {
+
+                VozManager.shared.detener()
+            }
+        }
+
+        .onChange(of: cargando) { _, nuevoValor in
+
+            if !nuevoValor {
+
+                if !cargaInicialCompletada {
+
+                    cargaInicialCompletada = true
+                    programarAnuncioInicial()
+
+                } else {
+
+                    anunciarPrimeraParroquia()
+                }
+            }
+        }
+
+        .onChange(of: ubicacionManager.ubicacionActual?.coordinate.latitude) { _, _ in
+
+            if mostrarDistancias && anuncioInicialRealizado {
+                anunciarPrimeraParroquia()
+            }
+        }
+
         .sheet(isPresented: $mostrarDecanatos) {
+
             NavigationStack {
+
                 Group {
+
                     if cargandoDecanatos {
+
                         ProgressView("Cargando decanatos...")
 
                     } else if !errorDecanatos.isEmpty {
+
                         VStack(spacing: 12) {
+
                             Text(errorDecanatos)
                                 .foregroundColor(.red)
 
@@ -252,12 +375,16 @@ struct ComidasCalientesUbiView: View {
                         .padding()
 
                     } else if decanatos.isEmpty {
+
                         Text("No hay decanatos disponibles.")
                             .foregroundColor(.gray)
 
                     } else {
+
                         List(decanatos) { decanato in
+
                             Button {
+
                                 mostrarDistancias = false
                                 mostrarDecanatos = false
 
@@ -266,8 +393,11 @@ struct ComidasCalientesUbiView: View {
                                         decanato: decanato.id_decanato
                                     )
                                 }
+
                             } label: {
+
                                 HStack {
+
                                     Text(decanato.id_decanato)
                                         .foregroundColor(.primary)
                                         .fontWeight(.medium)
@@ -284,7 +414,9 @@ struct ComidasCalientesUbiView: View {
                 .navigationTitle("Selecciona un decanato")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+
                     ToolbarItem(placement: .topBarTrailing) {
+
                         Button("Cerrar") {
                             mostrarDecanatos = false
                         }
@@ -296,16 +428,63 @@ struct ComidasCalientesUbiView: View {
                 await cargarDecanatos()
             }
         }
+
         .task {
             await cargarParroquias()
         }
     }
 
+    // MARK: - Voz orientativa
+
+    private func programarAnuncioInicial() {
+
+        tareaAnuncioInicial?.cancel()
+
+        tareaAnuncioInicial = Task {
+
+            do {
+                try await Task.sleep(nanoseconds: 18_000_000_000)
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled else { return }
+
+            anunciarPrimeraParroquia()
+        }
+    }
+
+    private func anunciarPrimeraParroquia() {
+
+        guard sonidoOrientativo,
+              !UIAccessibility.isVoiceOverRunning,
+              !parroquias.isEmpty else {
+            return
+        }
+
+        guard let primeraParroquia = parroquiasOrdenadas.first else {
+            return
+        }
+
+        anuncioInicialRealizado = true
+
+        let nombre = primeraParroquia.nombre ?? "Parroquia sin nombre"
+
+        VozManager.shared.hablar(
+            "La primera ubicación disponible es \(nombre).",
+            pantalla: identificadorPantalla
+        )
+    }
+
+    // MARK: - Cargar decanatos
+
     func cargarDecanatos() async {
+
         cargandoDecanatos = true
         errorDecanatos = ""
 
         do {
+
             decanatos = try await SupabaseManager.shared.client
                 .from("decanato")
                 .select("id_decanato, zona")
@@ -317,21 +496,27 @@ struct ComidasCalientesUbiView: View {
             }
 
         } catch {
+
             errorDecanatos = """
             No se pudieron cargar los decanatos:
             \(error.localizedDescription)
             """
+
             print("Error al cargar decanatos: \(error)")
         }
 
         cargandoDecanatos = false
     }
 
+    // MARK: - Cargar parroquias
+
     func cargarParroquias(decanato: String? = nil) async {
+
         cargando = true
         errorMensaje = ""
 
         do {
+
             let relaciones: [ServicioParroquia] =
                 try await SupabaseManager.shared.client
                     .from("serv_parroquia")
@@ -343,9 +528,13 @@ struct ComidasCalientesUbiView: View {
             let ids = Array(Set(relaciones.map { $0.id }))
 
             if ids.isEmpty {
+
                 parroquias = []
+
             } else {
+
                 if let decanato = decanato {
+
                     parroquias = try await SupabaseManager.shared.client
                         .from("parroquia")
                         .select("id, nombre, direccion, telefono1, telefono2, coordenadas, decanato")
@@ -353,7 +542,9 @@ struct ComidasCalientesUbiView: View {
                         .eq("decanato", value: decanato)
                         .execute()
                         .value
+
                 } else {
+
                     parroquias = try await SupabaseManager.shared.client
                         .from("parroquia")
                         .select("id, nombre, direccion, telefono1, telefono2, coordenadas, decanato")
@@ -364,6 +555,7 @@ struct ComidasCalientesUbiView: View {
             }
 
         } catch {
+
             errorMensaje = "No se pudieron cargar las ubicaciones: \(error.localizedDescription)"
             print("Error de Supabase: \(error)")
         }
@@ -371,9 +563,12 @@ struct ComidasCalientesUbiView: View {
         cargando = false
     }
 
+    // MARK: - Obtener coordenadas
+
     func obtenerCoordenadas(
         _ texto: String?
     ) -> (latitud: Double, longitud: Double)? {
+
         guard let texto = texto else {
             return nil
         }

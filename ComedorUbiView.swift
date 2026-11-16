@@ -6,16 +6,18 @@
 //  Created by Alumno on 07/10/26.
 //
 
+
 import SwiftUI
 import Supabase
 import CoreLocation
-
 
 struct ComedorUbiView: View {
 
     @Environment(\.dismiss) var dismiss
 
     @StateObject private var ubicacionManager = UbicacionManager()
+
+    @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
 
     @State private var parroquias: [Parroquia] = []
     @State private var cargando = true
@@ -26,8 +28,14 @@ struct ComedorUbiView: View {
     @State private var cargandoDecanatos = false
     @State private var errorDecanatos = ""
 
-    @State private var mostrarDistancias = true
+    @State private var mostrarDistancias = false
 
+    @State private var instruccionesLeidas = false
+    @State private var anuncioInicialRealizado = false
+    @State private var cargaInicialCompletada = false
+    @State private var tareaAnuncioInicial: Task<Void, Never>?
+
+    private let pantalla = "comedorUbi"
 
     // MARK: - Calcular distancia
 
@@ -46,12 +54,12 @@ struct ComedorUbiView: View {
         return ubicacionUsuario.distance(from: ubicacionParroquia)
     }
 
-
     // MARK: - Ordenar parroquias por distancia
 
     private var parroquiasOrdenadas: [Parroquia] {
 
-        guard ubicacionManager.ubicacionActual != nil else {
+        guard mostrarDistancias,
+              ubicacionManager.ubicacionActual != nil else {
             return parroquias
         }
 
@@ -72,6 +80,64 @@ struct ComedorUbiView: View {
         }
     }
 
+    // MARK: - Instrucciones de voz
+
+    private func leerInstrucciones() {
+
+        guard !instruccionesLeidas else { return }
+
+        instruccionesLeidas = true
+
+        VozManager.shared.hablar(
+            """
+            Estás en la sección de Comedor Palafox.
+            Aquí puedes consultar las ubicaciones disponibles de este servicio.
+            Toca Cerca de mí para encontrar los comedores más cercanos a tu ubicación.
+            También puedes tocar Otra ubicación para seleccionar un decanato.
+            """,
+            pantalla: pantalla
+        )
+    }
+
+    private func anunciarPrimerComedor() {
+
+        guard sonidoOrientativo,
+              !UIAccessibility.isVoiceOverRunning,
+              let primera = parroquiasOrdenadas.first else {
+            return
+        }
+
+        var mensaje = "El primer comedor disponible se encuentra en \(primera.nombre ?? "una parroquia")."
+
+        if let direccion = primera.direccion, !direccion.isEmpty {
+            mensaje += " Su dirección es \(direccion)."
+        }
+
+        VozManager.shared.hablar(mensaje, pantalla: pantalla)
+    }
+
+    private func programarAnuncioInicial() {
+
+        guard !anuncioInicialRealizado,
+              !parroquias.isEmpty else {
+            return
+        }
+
+        tareaAnuncioInicial?.cancel()
+
+        tareaAnuncioInicial = Task {
+            do {
+                try await Task.sleep(nanoseconds: 18_000_000_000)
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled else { return }
+
+            anuncioInicialRealizado = true
+            anunciarPrimerComedor()
+        }
+    }
 
     // MARK: - Interfaz
 
@@ -92,9 +158,13 @@ struct ComedorUbiView: View {
                         RoundedRectangle(cornerRadius: 20)
                             .fill(Color.green)
                     )
-                    .shadow(color: .gray.opacity(0.3), radius: 5, x: 0, y: 3)
+                    .shadow(
+                        color: .gray.opacity(0.3),
+                        radius: 5,
+                        x: 0,
+                        y: 3
+                    )
                     .padding(.top, 8)
-
 
                 // Botones de ubicación
 
@@ -103,12 +173,7 @@ struct ComedorUbiView: View {
                     Button("Cerca de mi") {
 
                         mostrarDistancias = true
-
-                        if ubicacionManager.permisoConcedido {
-                            ubicacionManager.obtenerUbicacion()
-                        } else {
-                            ubicacionManager.solicitarPermiso()
-                        }
+                        ubicacionManager.solicitarPermiso()
                     }
                     .font(.subheadline)
                     .fontWeight(.medium)
@@ -118,8 +183,8 @@ struct ComedorUbiView: View {
                     .foregroundColor(.black)
                     .shadow(color: .gray.opacity(0.3), radius: 5)
 
-
                     Button("Otra ubicación") {
+
                         mostrarDecanatos = true
                     }
                     .font(.subheadline)
@@ -131,6 +196,15 @@ struct ComedorUbiView: View {
                     .shadow(color: .gray.opacity(0.3), radius: 5)
                 }
 
+                if let error = ubicacionManager.errorUbicacion,
+                   !error.isEmpty {
+
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundColor(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
 
                 // Estados de carga y resultados
 
@@ -165,7 +239,6 @@ struct ComedorUbiView: View {
                                         .font(.headline)
                                         .foregroundColor(.black)
 
-
                                     // Dirección
 
                                     if let direccion = parroquia.direccion,
@@ -175,7 +248,6 @@ struct ComedorUbiView: View {
                                             .font(.subheadline)
                                             .foregroundColor(.gray)
                                     }
-
 
                                     // Distancia desde la ubicación actual
 
@@ -187,7 +259,6 @@ struct ComedorUbiView: View {
                                             .fontWeight(.semibold)
                                             .foregroundColor(.green)
                                     }
-
 
                                     // Teléfono principal
 
@@ -204,7 +275,6 @@ struct ComedorUbiView: View {
                                         .foregroundColor(.gray)
                                     }
 
-
                                     // Teléfono alternativo
 
                                     if let telefono = parroquia.telefono2,
@@ -219,7 +289,6 @@ struct ComedorUbiView: View {
                                         .font(.subheadline)
                                         .foregroundColor(.gray)
                                     }
-
 
                                     // Ubicación en Apple Maps
 
@@ -252,7 +321,10 @@ struct ComedorUbiView: View {
                                     }
                                 }
                                 .padding(20)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(
+                                    maxWidth: .infinity,
+                                    alignment: .leading
+                                )
                                 .background(
                                     RoundedRectangle(cornerRadius: 20)
                                         .fill(Color.white)
@@ -272,9 +344,7 @@ struct ComedorUbiView: View {
                     }
                 }
 
-
                 Spacer()
-
 
                 // Botones inferiores
 
@@ -297,7 +367,6 @@ struct ComedorUbiView: View {
                         .shadow(color: .gray.opacity(0.3), radius: 5)
                     }
 
-
                     Link(destination: URL(string: "tel:2221234567")!) {
 
                         HStack(spacing: 6) {
@@ -318,6 +387,36 @@ struct ComedorUbiView: View {
         }
         .navigationBarBackButtonHidden(true)
 
+        // Control de voz
+
+        .onAppear {
+            leerInstrucciones()
+        }
+        .onChange(of: cargando) { _, nuevoValor in
+
+            guard !nuevoValor else { return }
+
+            if !cargaInicialCompletada {
+
+                cargaInicialCompletada = true
+                programarAnuncioInicial()
+
+            } else if anuncioInicialRealizado {
+
+                anunciarPrimerComedor()
+            }
+        }
+        .onChange(of: ubicacionManager.ubicacionActual?.coordinate.latitude) { _, _ in
+
+            if mostrarDistancias && anuncioInicialRealizado {
+                anunciarPrimerComedor()
+            }
+        }
+        .onDisappear {
+
+            tareaAnuncioInicial?.cancel()
+            VozManager.shared.detenerAlSalir(pantalla: pantalla)
+        }
 
         // MARK: - Ventana de selección de decanatos
 
@@ -402,14 +501,12 @@ struct ComedorUbiView: View {
             }
         }
 
-
         // Carga inicial de parroquias
 
         .task {
             await cargarParroquias()
         }
     }
-
 
     // MARK: - Cargar decanatos desde Supabase
 
@@ -443,7 +540,6 @@ struct ComedorUbiView: View {
         cargandoDecanatos = false
     }
 
-
     // MARK: - Cargar parroquias desde Supabase
 
     func cargarParroquias(decanato: String? = nil) async {
@@ -463,11 +559,9 @@ struct ComedorUbiView: View {
                     .execute()
                     .value
 
-
             // Eliminar identificadores repetidos.
 
             let ids = Array(Set(relaciones.map { $0.id }))
-
 
             if ids.isEmpty {
 
@@ -475,33 +569,22 @@ struct ComedorUbiView: View {
 
             } else {
 
-                // Si se seleccionó un decanato, filtrar por él.
+                // Cargar parroquias y aplicar el filtro si corresponde.
+
+                var consulta = SupabaseManager.shared.client
+                    .from("parroquia")
+                    .select(
+                        "id, nombre, direccion, telefono1, telefono2, coordenadas, decanato"
+                    )
+                    .in("id", values: ids)
 
                 if let decanato = decanato {
-
-                    parroquias = try await SupabaseManager.shared.client
-                        .from("parroquia")
-                        .select(
-                            "id, nombre, direccion, telefono1, telefono2, coordenadas, decanato"
-                        )
-                        .in("id", values: ids)
-                        .eq("decanato", value: decanato)
-                        .execute()
-                        .value
-
-                } else {
-
-                    // Cargar todas las parroquias con el servicio S8.
-
-                    parroquias = try await SupabaseManager.shared.client
-                        .from("parroquia")
-                        .select(
-                            "id, nombre, direccion, telefono1, telefono2, coordenadas, decanato"
-                        )
-                        .in("id", values: ids)
-                        .execute()
-                        .value
+                    consulta = consulta.eq("decanato", value: decanato)
                 }
+
+                parroquias = try await consulta
+                    .execute()
+                    .value
             }
 
         } catch {
@@ -516,7 +599,6 @@ struct ComedorUbiView: View {
 
         cargando = false
     }
-
 
     // MARK: - Obtener coordenadas
 
@@ -548,7 +630,6 @@ struct ComedorUbiView: View {
         return (latitud: latitud, longitud: longitud)
     }
 }
-
 
 #Preview {
     NavigationStack {
