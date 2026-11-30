@@ -6,25 +6,49 @@
 //
 
 
+
 import SwiftUI
 import UIKit
 
 struct QuieroColaborarView: View {
+
     // Variables de los campos
     @State private var concepto = ""
     @State private var cantidad = ""
 
     @Environment(\.dismiss) var dismiss
-
     @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
     @State private var instruccionesLeidas = false
 
     private let identificadorPantalla = "quieroColaborar"
 
+    // Validar que el concepto no esté vacío
+    private var conceptoValido: Bool {
+        !concepto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // Validar que la cantidad sea numérica y mayor que cero
+    private var cantidadValida: Bool {
+        let cantidadNormalizada = cantidad
+            .replacingOccurrences(of: ",", with: ".")
+
+        guard let valor = Double(cantidadNormalizada) else {
+            return false
+        }
+
+        return valor > 0
+    }
+
+    // Validar el formulario completo
+    private var formularioValido: Bool {
+        conceptoValido && cantidadValida
+    }
+
     // Enviar colaboración por WhatsApp
     func enviarWhatsApp() {
-        let numeroTelefono = "522225640303"
+        guard formularioValido else { return }
 
+        let numeroTelefono = "522225640303"
         let mensaje = "Quiero colaborar con \(concepto) en \(cantidad) cantidad"
 
         guard let mensajeCodificado = mensaje.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
@@ -42,7 +66,7 @@ struct QuieroColaborarView: View {
         let instrucciones = """
         Estás en la sección de colaboraciones de Cáritas.
         Primero, escribe el concepto de tu colaboración.
-        Después, indica la cantidad que deseas aportar.
+        Después, indica la cantidad que deseas aportar. Esta debe ser un número mayor que cero.
         Cuando termines, toca el botón Enviar para compartir tu colaboración por WhatsApp.
         """
 
@@ -95,6 +119,8 @@ struct QuieroColaborarView: View {
                             .background(Capsule().fill(Color(.systemGray5)))
                             .shadow(color: .gray.opacity(0.3), radius: 5)
                     }
+                    .disabled(!formularioValido)
+                    .opacity(formularioValido ? 1 : 0.5)
                 }
                 .padding()
                 .background(RoundedRectangle(cornerRadius: 20).fill(Color.white))

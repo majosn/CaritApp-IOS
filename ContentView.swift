@@ -5,12 +5,27 @@
 //  Created by Alumno on 01/10/26.
 //
 
+
 import SwiftUI
 
 struct ContentView: View {
-
-    // El ajuste se comparte con las demás pantallas y se conserva.
     @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
+    @AppStorage("avisoPrivacidadAceptado") private var avisoPrivacidadAceptado = false
+
+    @State private var mostrarAvisoPrivacidad = false
+
+    private func reproducirInstrucciones() {
+        guard avisoPrivacidadAceptado else { return }
+
+        VozManager.shared.hablar(
+            """
+            Bienvenido a CáritApp. Para empezar, toca el botón ¡Hola! Comencemos.
+            Si quieres apagar esta voz, usa el interruptor de Sonido Orientativo, arriba a la derecha.
+            Para consultar el aviso de privacidad, puedes utilizar el botón correspondiente.
+            """,
+            pantalla: "inicio"
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -19,8 +34,7 @@ struct ContentView: View {
                     .ignoresSafeArea()
 
                 VStack {
-
-                    // Switch Superior
+                    // Interruptor superior
                     HStack {
                         Spacer()
 
@@ -35,7 +49,6 @@ struct ContentView: View {
                     Spacer()
 
                     VStack(spacing: 20) {
-
                         Image("caritaslogo")
                             .resizable()
                             .scaledToFit()
@@ -63,6 +76,16 @@ struct ContentView: View {
                                 )
                                 .cornerRadius(15)
                                 .shadow(color: .gray.opacity(0.3), radius: 5)
+                        }
+
+                        // Consultar nuevamente el aviso
+                        Button {
+                            mostrarAvisoPrivacidad = true
+                        } label: {
+                            Text("Aviso de privacidad")
+                                .fontWeight(.semibold)
+                                .foregroundColor(.blue)
+                                .underline()
                         }
                     }
                     .padding(30)
@@ -98,29 +121,34 @@ struct ContentView: View {
                 }
             }
         }
-
-        // Leer las instrucciones al entrar a Inicio.
-        .onAppear {
-            VozManager.shared.hablar(
-                """
-                Bienvenido a CáritApp. Para empezar, toca el botón ¡Hola! Comencemos.
-                Si quieres apagar esta voz, usa el interruptor de Sonido Orientativo, arriba a la derecha.
-                """,
-                pantalla: "inicio"
+        .sheet(isPresented: $mostrarAvisoPrivacidad) {
+            AvisoPrivacidadView(
+                esPrimeraVez: !avisoPrivacidadAceptado,
+                alAceptar: {
+                    avisoPrivacidadAceptado = true
+                    mostrarAvisoPrivacidad = false
+                },
+                alCerrar: {
+                    mostrarAvisoPrivacidad = false
+                }
             )
+            .interactiveDismissDisabled(!avisoPrivacidadAceptado)
         }
-
-        // Si se apaga el interruptor, detener la reproducción.
+        .onAppear {
+            if !avisoPrivacidadAceptado {
+                mostrarAvisoPrivacidad = true
+            } else {
+                reproducirInstrucciones()
+            }
+        }
+        .onChange(of: mostrarAvisoPrivacidad) { _, estaVisible in
+            if !estaVisible && avisoPrivacidadAceptado {
+                reproducirInstrucciones()
+            }
+        }
         .onChange(of: sonidoOrientativo) { _, nuevoValor in
-
             if nuevoValor {
-                VozManager.shared.hablar(
-                    """
-                    Bienvenido a CáritApp. Para empezar, toca el botón ¡Hola! Comencemos.
-                    Si quieres apagar esta voz, usa el interruptor de Sonido Orientativo, arriba a la derecha.
-                    """,
-                    pantalla: "inicio"
-                )
+                reproducirInstrucciones()
             } else {
                 VozManager.shared.detener()
             }

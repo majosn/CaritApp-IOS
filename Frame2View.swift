@@ -5,36 +5,28 @@
 //  Created by Alumno on 01/10/26.
 //
 
+
 import SwiftUI
 
 struct Frame2View: View {
-
     @Environment(\.dismiss) var dismiss
 
-    // Configuración compartida del sonido.
     @AppStorage("sonidoOrientativo") private var sonidoOrientativo = true
-
-    // Evitar repetir las instrucciones al regresar.
     @State private var instruccionesLeidas = false
 
-    // Instrucciones de esta pantalla.
     private let instrucciones = """
     Si quieres apoyar a Cáritas, toca el botón azul, Quiero colaborar.
-    Si estás en busca de un servicio, toca el botón rojo, Recibir ayuda.
+    Si estás en busca de un servicio, toca el botón rosa, Recibir ayuda.
     """
 
     var body: some View {
-
         ZStack {
-
             Color(.systemGray6)
                 .ignoresSafeArea()
 
             VStack {
-
-                // Switch Superior
+                // Interruptor de sonido
                 HStack {
-
                     Spacer()
 
                     Toggle("Sonido Orientativo", isOn: $sonidoOrientativo)
@@ -48,14 +40,10 @@ struct Frame2View: View {
                 Spacer()
 
                 HStack(spacing: 16) {
-
                     // BOTÓN 1: QUIERO COLABORAR
-                    NavigationLink(destination: QuieroColaborarView()) {
-
+                    NavigationLink(destination: ColaborarView()) {
                         VStack {
-
                             ZStack {
-
                                 RoundedRectangle(cornerRadius: 20)
                                     .fill(Color.blue)
                                     .frame(width: 130, height: 130)
@@ -80,11 +68,8 @@ struct Frame2View: View {
 
                     // BOTÓN 2: RECIBIR AYUDA
                     NavigationLink(destination: RecibirAyudaView()) {
-
                         VStack {
-
                             ZStack {
-
                                 RoundedRectangle(cornerRadius: 20)
                                     .fill(Color.pink)
                                     .frame(width: 130, height: 130)
@@ -110,9 +95,8 @@ struct Frame2View: View {
 
                 Spacer()
 
-                // Barra Inferior de Navegación
+                // Barra inferior de navegación
                 HStack(spacing: 20) {
-
                     Button("Volver") {
                         dismiss()
                     }
@@ -123,11 +107,8 @@ struct Frame2View: View {
                     .shadow(color: .gray.opacity(0.3), radius: 5)
 
                     Link(destination: URL(string: "tel:2221234567")!) {
-
                         HStack(spacing: 8) {
-
                             Image(systemName: "phone.fill")
-
                             Text("Llamar")
                         }
                         .padding(.horizontal, 20)
@@ -139,14 +120,9 @@ struct Frame2View: View {
                 }
             }
         }
-
         .navigationBarBackButtonHidden(true)
-
-        // Leer instrucciones al entrar por primera vez.
         .onAppear {
-
             if !instruccionesLeidas {
-
                 instruccionesLeidas = true
 
                 VozManager.shared.hablar(
@@ -155,24 +131,16 @@ struct Frame2View: View {
                 )
             }
         }
-
-        // Detener únicamente la voz de Frame2 al salir.
         .onDisappear {
             VozManager.shared.detenerAlSalir(pantalla: "frame2")
         }
-
-        // Controlar el interruptor.
         .onChange(of: sonidoOrientativo) { _, nuevoValor in
-
             if nuevoValor {
-
                 VozManager.shared.hablar(
                     instrucciones,
                     pantalla: "frame2"
                 )
-
             } else {
-
                 VozManager.shared.detener()
             }
         }
@@ -180,5 +148,7 @@ struct Frame2View: View {
 }
 
 #Preview {
-    Frame2View()
+    NavigationStack {
+        Frame2View()
+    }
 }
